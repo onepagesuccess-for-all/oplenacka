@@ -196,7 +196,7 @@ nav {
 .lightbox {
   display:none; position:fixed; inset:0; z-index:9999;
   background:rgba(10,10,15,0.97); align-items:center; justify-content:center;
-  padding:2rem; touch-action:pinch-zoom; overscroll-behavior:contain;
+  padding:2rem; touch-action:pinch-zoom; overscroll-behavior:contain; overflow:hidden;
   -webkit-user-select:none; user-select:none;
 }
 .lightbox.open { display:flex; }
@@ -484,12 +484,14 @@ window.addEventListener('popstate', function(){
 function openLightbox(i) {
   if (!lbHist) { try { history.pushState({ lightbox:true }, ''); lbHist = true; } catch(e) {} }
   lbIndex = i;
+  zoomReset(false);
   lbImg.style.transition = 'none'; lbImg.style.transform = ''; lbImg.style.opacity = '';
   updateLightbox();
   lb.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
 function closeLightbox(fromBack) {
+  zoomReset(false);
   lb.classList.remove('open', 'loading');
   lbImg.style.transform = ''; lbImg.style.opacity = '';
   document.body.style.overflow = '';
@@ -498,6 +500,7 @@ function closeLightbox(fromBack) {
   if (lbHist && fromBack !== true) { lbHist = false; history.back(); }
 }
 function navLightbox(dir) {
+  zoomReset(false);
   lbIndex = (lbIndex + dir + TOTAL) % TOTAL;
   updateLightbox();
 }
@@ -525,6 +528,34 @@ document.addEventListener('keydown', function(e){
   if (e.key === 'ArrowRight') navLightbox(1);
 });
 
+/* UVEĆANJE — dupli tap na sliku je uvećava na mestu gde je tapnuto, ponovni dupli tap vraća.
+   Dok je slika uvećana, prstom se pomera po slici (tada se ne lista i ne zatvara povlačenjem). */
+var zOn = false, zX = 0, zY = 0, Z_SCALE = 2.5;
+var zPanX = 0, zPanY = 0, lastTapTime = 0, lastTapX = 0, lastTapY = 0;
+function zClamp(){
+  var w = lbImg.offsetWidth * Z_SCALE, h = lbImg.offsetHeight * Z_SCALE;
+  var mx = Math.max(0, (w - window.innerWidth) / 2), my = Math.max(0, (h - window.innerHeight) / 2);
+  zX = Math.min(mx, Math.max(-mx, zX)); zY = Math.min(my, Math.max(-my, zY));
+}
+function zApply(animate){
+  lbImg.style.transition = animate ? 'transform .25s ease-out' : 'none';
+  lbImg.style.transform = zOn ? 'translate(' + zX + 'px,' + zY + 'px) scale(' + Z_SCALE + ')' : '';
+}
+function zoomAt(px, py){
+  var r = lbImg.getBoundingClientRect();
+  var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  zOn = true;
+  zX = -(Z_SCALE - 1) * (px - cx); zY = -(Z_SCALE - 1) * (py - cy);
+  zClamp(); zApply(true);
+  lb.classList.add('zoomed');
+}
+function zoomReset(animate){
+  if (!zOn) return;
+  zOn = false; zX = 0; zY = 0;
+  lb.classList.remove('zoomed');
+  zApply(animate);
+}
+
 /* SWIPE — slika prati prst; levo/desno menja sliku, povlačenje nadole zatvara */
 var tStartX = 0, tStartY = 0, tDX = 0, tDY = 0, tTime = 0, tAxis = null, tActive = false, tBusy = false;
 lb.addEventListener('touchstart', function(e){
@@ -532,6 +563,7 @@ lb.addEventListener('touchstart', function(e){
   if (e.target.closest && e.target.closest('button')) { tActive = false; return; }
   tActive = true; tAxis = null; tDX = 0; tDY = 0; tTime = Date.now();
   tStartX = e.touches[0].clientX; tStartY = e.touches[0].clientY;
+  zPanX = zX; zPanY = zY;
   lbImg.style.transition = 'none';
 }, { passive:true });
 lb.addEventListener('touchmove', function(e){
@@ -539,6 +571,11 @@ lb.addEventListener('touchmove', function(e){
   if (e.touches.length !== 1) { tActive = false; resetImg(); return; }
   tDX = e.touches[0].clientX - tStartX;
   tDY = e.touches[0].clientY - tStartY;
+  if (zOn) {
+    e.preventDefault();
+    zX = zPanX + tDX; zY = zPanY + tDY; zClamp(); zApply(false);
+    return;
+  }
   if (!tAxis && (Math.abs(tDX) > 8 || Math.abs(tDY) > 8)) tAxis = Math.abs(tDX) > Math.abs(tDY) ? 'x' : 'y';
   if (tAxis === 'x') {
     e.preventDefault();
@@ -554,6 +591,16 @@ lb.addEventListener('touchend', function(){
   if (!tActive) return;
   tActive = false;
   var dt = Date.now() - tTime;
+  if (Math.abs(tDX) < 10 && Math.abs(tDY) < 10 && dt < 300) {
+    var now = Date.now();
+    if (now - lastTapTime < 320 && Math.abs(tStartX - lastTapX) < 40 && Math.abs(tStartY - lastTapY) < 40) {
+      lastTapTime = 0;
+      if (zOn) zoomReset(true); else zoomAt(tStartX, tStartY);
+      return;
+    }
+    lastTapTime = now; lastTapX = tStartX; lastTapY = tStartY;
+  }
+  if (zOn) { zApply(false); return; }
   var w = window.innerWidth;
   var flick = dt < 300 && Math.abs(tDX) > 30;
   if (tAxis === 'x' && (Math.abs(tDX) > w * 0.18 || flick)) {
@@ -581,6 +628,7 @@ lb.addEventListener('touchend', function(){
 }, { passive:true });
 lb.addEventListener('touchcancel', function(){ tActive = false; resetImg(); }, { passive:true });
 function resetImg(){
+  if (zOn) { zApply(true); return; }
   lbImg.style.transition = 'transform .25s ease-out, opacity .25s ease-out';
   lbImg.style.transform = ''; lbImg.style.opacity = '';
 }
