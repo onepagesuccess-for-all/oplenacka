@@ -474,17 +474,28 @@ function toggleStanModal() {
   document.getElementById('stanModalOverlay').classList.toggle('active');
 }
 
+/* DUGME "NAZAD" NA TELEFONU — zatvara otvorenu sliku umesto da napusti sajt */
+var lbHist = false;
+window.addEventListener('popstate', function(){
+  if (lb.classList.contains('open')) closeLightbox(true);
+  lbHist = false;
+});
+
 function openLightbox(i) {
+  if (!lbHist) { try { history.pushState({ lightbox:true }, ''); lbHist = true; } catch(e) {} }
   lbIndex = i;
   lbImg.style.transition = 'none'; lbImg.style.transform = ''; lbImg.style.opacity = '';
   updateLightbox();
   lb.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
-function closeLightbox() {
+function closeLightbox(fromBack) {
   lb.classList.remove('open', 'loading');
   lbImg.style.transform = ''; lbImg.style.opacity = '';
   document.body.style.overflow = '';
+  /* zatvoreno na X, prevlačenjem ili klikom pored slike: ukloni i korak iz istorije,
+     da sledeće "nazad" radi normalno */
+  if (lbHist && fromBack !== true) { lbHist = false; history.back(); }
 }
 function navLightbox(dir) {
   lbIndex = (lbIndex + dir + TOTAL) % TOTAL;
